@@ -121,14 +121,59 @@ du -sh "$ROOT"
 Submit the bounded A100 test from the same CPU session:
 
 ```bash
+export THE_WELL_DATA_DIR="/scratch/$USER/data"
+
 bash hpc/submit_smoke.sh
 ```
 
-After its log and checkpoint are verified, submit the complete baseline:
+The command prints a Slurm job ID. Assign it to `SMOKE_JOB_ID`, then monitor
+the queue and log:
+
+```bash
+SMOKE_JOB_ID=12345  # replace with the submitted job ID
+squeue -j "$SMOKE_JOB_ID"
+tail -f "logs/jepa_smoke_${SMOKE_JOB_ID}.out"
+```
+
+Press `Ctrl+C` to stop following the log; this does not stop the job. Progress
+bars are written to the `.err` file by `tqdm` and are not necessarily errors.
+After the job leaves the queue, verify its final state and checkpoint:
+
+```bash
+sacct -j "$SMOKE_JOB_ID" --format=JobID,State,Elapsed,ExitCode
+cat "logs/jepa_smoke_${SMOKE_JOB_ID}.err"
+ls -lh "/scratch/$USER/fall26/checkpoints/baseline-smoke/epoch-0001.pt"
+```
+
+The job must report `COMPLETED` with exit code `0:0` before continuing.
+
+### Run the complete VICReg baseline
+
+Submit the complete 30-epoch baseline only after the smoke test passes:
 
 ```bash
 bash hpc/submit_train.sh
 ```
+
+Monitor it using the printed job ID:
+
+```bash
+FULL_JOB_ID=12346  # replace with the submitted job ID
+squeue -j "$FULL_JOB_ID"
+tail -f "logs/jepa_vicreg_${FULL_JOB_ID}.out"
+```
+
+Check final status and the last checkpoint:
+
+```bash
+sacct -j "$FULL_JOB_ID" --format=JobID,State,Elapsed,ExitCode
+cat "logs/jepa_vicreg_${FULL_JOB_ID}.err"
+ls -lh "/scratch/$USER/fall26/checkpoints/noise-std-1.0/epoch-0030.pt"
+```
+
+The full job is submitted with Slurm requeue enabled. If a spot instance is
+preempted and the job starts again, it automatically resumes from the latest
+saved `epoch-*.pt` checkpoint.
 
 ## Reference implementation
 

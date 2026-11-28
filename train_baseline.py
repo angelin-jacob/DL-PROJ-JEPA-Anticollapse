@@ -30,6 +30,7 @@ def main():
     parser.add_argument("--config", type=Path, default=Path("train_activematter_fall26.yaml"))
     parser.add_argument("--data", type=Path, default=None, help="Path to the active_matter folder")
     parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--resume", type=Path, default=None, help="Resume a training checkpoint")
     parser.add_argument("--device", default=None, help="cuda, mps, or cpu")
     parser.add_argument("--workers", type=int, default=None)
     parser.add_argument(
@@ -74,6 +75,7 @@ def main():
         config=config,
         device=args.device,
         output_dir=args.output,
+        resume_from=args.resume,
     )
     trainer.fit()
 

@@ -65,4 +65,23 @@ def test_one_training_epoch_and_checkpoint(tmp_path):
     assert len(history) == 1
     assert trainer.global_step == 1
     assert torch.isfinite(torch.tensor(history[0]["train/loss"]))
-    assert (tmp_path / "test" / "epoch-0001.pt").is_file()
+    checkpoint = tmp_path / "test" / "epoch-0001.pt"
+    assert checkpoint.is_file()
+
+    resumed_encoder = ConvEncoder(
+        in_channels=11,
+        dims=[4, 8, 16, 32, 32],
+        num_res_blocks=[1, 1, 1, 1, 1],
+        num_frames=4,
+    )
+    resumed = Trainer(
+        model=JEPA(resumed_encoder, ConvPredictor(resumed_encoder.output_dim)),
+        objective=VICRegLoss(num_chunks=1),
+        train_loader=loader,
+        val_loader=loader,
+        config=config,
+        device="cpu",
+        resume_from=checkpoint,
+    )
+    assert resumed.start_epoch == 1
+    assert resumed.global_step == 1

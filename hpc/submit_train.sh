@@ -20,6 +20,8 @@ JOB_ID=$(sbatch --parsable \
   --cpus-per-task=12 \
   --mem=64G \
   --time=24:00:00 \
+  --requeue \
+  --open-mode=append \
   --chdir="$PROJECT_DIR" \
   --output="logs/jepa_vicreg_%j.out" \
   --error="logs/jepa_vicreg_%j.err" \
@@ -30,10 +32,22 @@ JOB_ID=$(sbatch --parsable \
 
     \"$PYTHON\" -c \"import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))\"
 
+    CHECKPOINT_DIR=\"/scratch/$USER/fall26/checkpoints/noise-std-1.0\"
+    LATEST=\"\"
+    if [[ -d \"\$CHECKPOINT_DIR\" ]]; then
+      LATEST=\$(find \"\$CHECKPOINT_DIR\" -maxdepth 1 -name 'epoch-*.pt' -print | sort | tail -1)
+    fi
+    RESUME_ARGS=()
+    if [[ -n \"\$LATEST\" ]]; then
+      echo \"Resuming from \$LATEST\"
+      RESUME_ARGS=(--resume \"\$LATEST\")
+    fi
+
     \"$PYTHON\" train_baseline.py \\
       --data \"$DATA_DIR/active_matter\" \\
       --output \"/scratch/$USER/fall26/checkpoints\" \\
-      --device cuda
+      --device cuda \\
+      \"\${RESUME_ARGS[@]}\"
   ")
 
 echo "Submitted full baseline: $JOB_ID"

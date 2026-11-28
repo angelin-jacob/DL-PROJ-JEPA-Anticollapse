@@ -9,7 +9,7 @@ from pathlib import Path
 import torch
 from tqdm import tqdm
 
-from .checkpointing import save_checkpoint
+from .checkpointing import load_checkpoint, save_checkpoint
 from .schedules import WarmupCosineScheduler
 
 
@@ -32,6 +32,7 @@ class Trainer:
         config,
         device=None,
         output_dir=None,
+        resume_from=None,
     ):
         self.model = model
         self.objective = objective
@@ -67,6 +68,21 @@ class Trainer:
         )
         self.output_dir = Path(output_dir or config.out_path)
         self.global_step = 0
+        self.start_epoch = 0
+        if resume_from is not None:
+            checkpoint = load_checkpoint(
+                resume_from,
+                self.model,
+                optimizer=self.optimizer,
+                scheduler=self.scheduler,
+                map_location=self.device,
+            )
+            self.start_epoch = int(checkpoint["epoch"])
+            self.global_step = int(checkpoint["global_step"])
+            print(
+                f"resumed {resume_from} at epoch {self.start_epoch}, "
+                f"global step {self.global_step}"
+            )
 
     def _move_batch(self, batch):
         return {
@@ -129,7 +145,7 @@ class Trainer:
         epochs = int(self.config.train.num_epochs)
         save_every = int(self.config.train.get("save_every", 1))
         run_name = str(self.config.train.get("run_name", "baseline"))
-        for epoch in range(epochs):
+        for epoch in range(self.start_epoch, epochs):
             train_metrics = self.train_epoch(epoch)
             val_metrics = self.validate()
             row = {
