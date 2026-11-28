@@ -41,6 +41,8 @@ def test_one_training_epoch_and_checkpoint(tmp_path):
                 "batch_size": 1,
                 "target_global_batch_size": 2,
                 "num_epochs": 1,
+                "max_steps": 1,
+                "max_val_steps": 1,
                 "lr_scheduler_warmup_epochs": 0,
                 "min_lr": 1e-6,
                 "save_every": 1,
@@ -61,5 +63,6 @@ def test_one_training_epoch_and_checkpoint(tmp_path):
     history = trainer.fit()
 
     assert len(history) == 1
+    assert trainer.global_step == 1
     assert torch.isfinite(torch.tensor(history[0]["train/loss"]))
     assert (tmp_path / "test" / "epoch-0001.pt").is_file()

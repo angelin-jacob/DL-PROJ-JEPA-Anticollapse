@@ -52,7 +52,10 @@ class Trainer:
         global_batch_size = int(train_config.batch_size)
         target_batch_size = int(train_config.get("target_global_batch_size", global_batch_size))
         self.accumulation_steps = max(1, math.ceil(target_batch_size / global_batch_size))
-        updates_per_epoch = math.ceil(len(train_loader) / self.accumulation_steps)
+        batches_per_epoch = len(train_loader)
+        if train_config.get("max_steps") is not None:
+            batches_per_epoch = min(batches_per_epoch, int(train_config.max_steps))
+        updates_per_epoch = math.ceil(batches_per_epoch / self.accumulation_steps)
         total_updates = int(train_config.num_epochs) * updates_per_epoch
         warmup_updates = int(train_config.get("lr_scheduler_warmup_epochs", 0)) * updates_per_epoch
         self.scheduler = WarmupCosineScheduler(
@@ -79,6 +82,8 @@ class Trainer:
     def train_epoch(self, epoch: int):
         self.model.train()
         totals = defaultdict(float)
+        batches_processed = 0
+        max_steps = self.config.train.get("max_steps")
         self.optimizer.zero_grad(set_to_none=True)
         progress = tqdm(self.train_loader, desc=f"train {epoch + 1}", leave=False)
         for batch_index, batch in enumerate(progress):
@@ -86,7 +91,9 @@ class Trainer:
             _, losses = self._forward_loss(batch)
             (losses["loss"] / self.accumulation_steps).backward()
 
-            final_batch = batch_index + 1 == len(self.train_loader)
+            batches_processed += 1
+            reached_limit = max_steps is not None and batches_processed >= int(max_steps)
+            final_batch = batch_index + 1 == len(self.train_loader) or reached_limit
             should_update = (batch_index + 1) % self.accumulation_steps == 0 or final_batch
             if should_update:
                 self.optimizer.step()
@@ -97,18 +104,25 @@ class Trainer:
             for name, value in losses.items():
                 totals[name] += float(value.detach().cpu())
             progress.set_postfix(loss=f"{float(losses['loss'].detach()):.4f}")
-        return {name: value / len(self.train_loader) for name, value in totals.items()}
+            if reached_limit:
+                break
+        return {name: value / batches_processed for name, value in totals.items()}
 
     @torch.no_grad()
     def validate(self):
         self.model.eval()
         totals = defaultdict(float)
+        batches_processed = 0
+        max_steps = self.config.train.get("max_val_steps")
         for batch in self.val_loader:
             batch = self._move_batch(batch)
             _, losses = self._forward_loss(batch)
+            batches_processed += 1
             for name, value in losses.items():
                 totals[name] += float(value.detach().cpu())
-        return {name: value / len(self.val_loader) for name, value in totals.items()}
+            if max_steps is not None and batches_processed >= int(max_steps):
+                break
+        return {name: value / batches_processed for name, value in totals.items()}
 
     def fit(self):
         history = []
