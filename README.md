@@ -19,7 +19,8 @@ that folder directly with `--data`.
 ## Train the baseline
 
 ```bash
-python train_baseline.py --data /scratch/$USER/data/active_matter
+python train_baseline.py \
+  --data "/scratch/$USER/DL-PROJ-JEPA-Anticollapse/data/active_matter"
 ```
 
 Overrides are accepted as trailing dot-list arguments:
@@ -84,12 +85,13 @@ Download the exact dataset named in the project brief. Keeping it under an
 `active_matter` directory gives the layout expected by the loader and scorer:
 
 ```bash
-mkdir -p "/scratch/$USER/data/active_matter"
+PROJECT_DIR="/scratch/$USER/DL-PROJ-JEPA-Anticollapse"
+mkdir -p "$PROJECT_DIR/data/active_matter"
 export HF_HOME="/scratch/$USER/.cache/huggingface"
 
 hf download polymathic-ai/active_matter \
   --repo-type dataset \
-  --local-dir "/scratch/$USER/data/active_matter"
+  --local-dir "$PROJECT_DIR/data/active_matter"
 ```
 
 Verify that all three splits contain HDF5 files and that the download has the
@@ -97,7 +99,7 @@ expected total size:
 
 ```bash
 bash -c 'set -euo pipefail
-ROOT="/scratch/$USER/data/active_matter"
+ROOT="/scratch/$USER/DL-PROJ-JEPA-Anticollapse/data/active_matter"
 fail() { echo "NOT READY: $1" >&2; exit 1; }
 
 for SPLIT in train valid test; do
@@ -121,7 +123,7 @@ du -sh "$ROOT"
 Submit the bounded A100 test from the same CPU session:
 
 ```bash
-export THE_WELL_DATA_DIR="/scratch/$USER/data"
+export THE_WELL_DATA_DIR="/scratch/$USER/DL-PROJ-JEPA-Anticollapse/data"
 
 bash hpc/submit_smoke.sh
 ```
@@ -152,6 +154,7 @@ The job must report `COMPLETED` with exit code `0:0` before continuing.
 Submit the complete 30-epoch baseline only after the smoke test passes:
 
 ```bash
+export THE_WELL_DATA_DIR="/scratch/$USER/DL-PROJ-JEPA-Anticollapse/data"
 bash hpc/submit_train.sh
 ```
 

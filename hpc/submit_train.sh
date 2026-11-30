@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PROJECT_DIR="${PROJECT_DIR:-/scratch/$USER/DL-PROJ-JEPA-Anticollapse}"
-DATA_DIR="${THE_WELL_DATA_DIR:-/scratch/$USER/data}"
+DATA_DIR="${THE_WELL_DATA_DIR:-$PROJECT_DIR/data}"
 PYTHON="$PROJECT_DIR/.venv/bin/python"
 
 cd "$PROJECT_DIR"
