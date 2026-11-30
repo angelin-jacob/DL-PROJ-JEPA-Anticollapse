@@ -32,9 +32,11 @@ JOB_ID=$(sbatch --parsable \
 
     \"$PYTHON\" -c \"import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))\"
 
-    CHECKPOINT_DIR=\"/scratch/$USER/fall26/checkpoints/noise-std-1.0\"
+    CHECKPOINT_DIR=\"$PROJECT_DIR/checkpoints/noise-std-1.0\"
     LATEST=\"\"
-    if [[ -d \"\$CHECKPOINT_DIR\" ]]; then
+    if [[ -f \"\$CHECKPOINT_DIR/best.pt\" ]]; then
+      LATEST=\"\$CHECKPOINT_DIR/best.pt\"
+    elif [[ -d \"\$CHECKPOINT_DIR\" ]]; then
       LATEST=\$(find \"\$CHECKPOINT_DIR\" -maxdepth 1 -name 'epoch-*.pt' -print | sort | tail -1)
     fi
     RESUME_ARGS=()
@@ -45,7 +47,7 @@ JOB_ID=$(sbatch --parsable \
 
     \"$PYTHON\" train_baseline.py \\
       --data \"$DATA_DIR/active_matter\" \\
-      --output \"/scratch/$USER/fall26/checkpoints\" \\
+      --output \"$PROJECT_DIR/checkpoints\" \\
       --device cuda \\
       \"\${RESUME_ARGS[@]}\"
   ")

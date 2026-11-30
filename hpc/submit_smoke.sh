@@ -32,7 +32,7 @@ JOB_ID=$(sbatch --parsable \
 
     \"$PYTHON\" train_baseline.py \\
       --data \"$DATA_DIR/active_matter\" \\
-      --output \"/scratch/$USER/fall26/checkpoints\" \\
+      --output \"$PROJECT_DIR/checkpoints\" \\
       --device cuda \\
       train.num_epochs=1 \\
       train.max_steps=10 \\

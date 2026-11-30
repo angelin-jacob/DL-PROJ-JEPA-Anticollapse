@@ -49,7 +49,11 @@ def main():
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("--config", type=Path, default=Path("train_activematter_fall26.yaml"))
     parser.add_argument("--data", type=Path, default=None, help="Path to the active_matter folder")
-    parser.add_argument("--output", type=Path, default=Path("baseline_embeddings.npz"))
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("checkpoints/baseline_embeddings.npz"),
+    )
     parser.add_argument("--device", default=None)
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()

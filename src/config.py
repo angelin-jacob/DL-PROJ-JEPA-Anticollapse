@@ -24,6 +24,7 @@ BASELINE_DEFAULTS = OmegaConf.create(
             "target_global_batch_size": 256,
             "num_workers": 4,
             "seed": 42,
+            "save_best_only": True,
         },
     }
 )

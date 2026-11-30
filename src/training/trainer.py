@@ -69,6 +69,7 @@ class Trainer:
         self.output_dir = Path(output_dir or config.out_path)
         self.global_step = 0
         self.start_epoch = 0
+        self.best_val_loss = float("inf")
         if resume_from is not None:
             checkpoint = load_checkpoint(
                 resume_from,
@@ -79,6 +80,9 @@ class Trainer:
             )
             self.start_epoch = int(checkpoint["epoch"])
             self.global_step = int(checkpoint["global_step"])
+            saved_best = checkpoint.get("best_val_loss")
+            if saved_best is not None:
+                self.best_val_loss = float(saved_best)
             print(
                 f"resumed {resume_from} at epoch {self.start_epoch}, "
                 f"global step {self.global_step}"
@@ -144,6 +148,7 @@ class Trainer:
         history = []
         epochs = int(self.config.train.num_epochs)
         save_every = int(self.config.train.get("save_every", 1))
+        save_best_only = bool(self.config.train.get("save_best_only", True))
         run_name = str(self.config.train.get("run_name", "baseline"))
         for epoch in range(self.start_epoch, epochs):
             train_metrics = self.train_epoch(epoch)
@@ -159,7 +164,26 @@ class Trainer:
                 f"epoch {epoch + 1}/{epochs} "
                 f"train={train_metrics['loss']:.5f} val={val_metrics['loss']:.5f}"
             )
-            if (epoch + 1) % save_every == 0 or epoch + 1 == epochs:
+            val_loss = float(val_metrics["loss"])
+            if save_best_only and val_loss < self.best_val_loss:
+                self.best_val_loss = val_loss
+                save_checkpoint(
+                    self.output_dir / run_name / "best.pt",
+                    model=self.model,
+                    optimizer=self.optimizer,
+                    scheduler=self.scheduler,
+                    epoch=epoch + 1,
+                    global_step=self.global_step,
+                    config=self.config,
+                    best_val_loss=self.best_val_loss,
+                )
+                print(
+                    f"saved best checkpoint at epoch {epoch + 1} "
+                    f"with val={self.best_val_loss:.5f}"
+                )
+            elif not save_best_only and (
+                (epoch + 1) % save_every == 0 or epoch + 1 == epochs
+            ):
                 save_checkpoint(
                     self.output_dir / run_name / f"epoch-{epoch + 1:04d}.pt",
                     model=self.model,
