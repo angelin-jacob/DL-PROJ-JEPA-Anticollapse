@@ -8,9 +8,9 @@ branches.
 ## Setup
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+uv venv --python 3.11 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
+.venv/bin/python -m pytest -q
 ```
 
 Set `THE_WELL_DATA_DIR` to the directory containing `active_matter/`, or pass
@@ -19,25 +19,33 @@ that folder directly with `--data`.
 ## Train the baseline
 
 ```bash
-python train_baseline.py \
+.venv/bin/python train_baseline.py \
   --data "/scratch/$USER/DL-PROJ-JEPA-Anticollapse/data/active_matter"
 ```
 
 Overrides are accepted as trailing dot-list arguments:
 
 ```bash
-python train_baseline.py --data /path/to/active_matter train.num_epochs=1
+.venv/bin/python train_baseline.py \
+  --data /path/to/active_matter \
+  train.num_epochs=1
 ```
+
+By default, training keeps only `checkpoints/<run-name>/best.pt`, replacing it
+whenever validation loss improves. To retain periodic epoch checkpoints instead,
+set `train.save_best_only=false`; `train.save_every` then controls their frequency.
 
 ## Export and score frozen embeddings
 
 ```bash
-python -m src.evaluation.extract_embeddings \
+.venv/bin/python -m src.evaluation.extract_embeddings \
   /path/to/checkpoint.pt \
   --data /path/to/active_matter \
-  --output baseline_embeddings.npz
+  --output checkpoints/baseline_embeddings.npz
 
-python score.py --data /path/to/active_matter baseline_embeddings.npz
+.venv/bin/python score.py \
+  --data /path/to/active_matter \
+  checkpoints/baseline_embeddings.npz
 ```
 
 The course-provided `score.py` and `train_activematter_fall26.yaml` are kept
@@ -53,23 +61,24 @@ pwd
 mkdir -p logs
 ```
 
-Create and activate the environment. The OOD CPU environment may not have
-`uv`, so these commands use Python's built-in `venv` and `pip`:
+Install `uv` in your user account if it is unavailable, then make its executable
+visible in the current shell:
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+python3 -m pip install --user uv
+export PATH="$HOME/.local/bin:$PATH"
+uv --version
 ```
 
-Optionally run the CPU test suite before requesting a GPU:
+Create the Python 3.11 environment, install the requirements, and run the CPU
+test suite using the checked-in setup script:
 
 ```bash
-python -m pytest -q
+export PROJECT_DIR="$PWD"
+bash hpc/setup_cpu.sh
 ```
 
-The expected result is `6 passed`. These tests use synthetic data and do not
+The expected result is `7 passed`. These tests use synthetic data and do not
 train the model or consume GPU hours.
 
 ### Download the active-matter dataset
@@ -78,7 +87,7 @@ Check scratch capacity and install the current Hugging Face CLI:
 
 ```bash
 df -h "/scratch/$USER"
-python -m pip install -U huggingface_hub
+uv pip install --python .venv/bin/python -U huggingface_hub
 ```
 
 Download the exact dataset named in the project brief. Keeping it under an
@@ -89,7 +98,7 @@ PROJECT_DIR="/scratch/$USER/DL-PROJ-JEPA-Anticollapse"
 mkdir -p "$PROJECT_DIR/data/active_matter"
 export HF_HOME="/scratch/$USER/.cache/huggingface"
 
-hf download polymathic-ai/active_matter \
+.venv/bin/hf download polymathic-ai/active_matter \
   --repo-type dataset \
   --local-dir "$PROJECT_DIR/data/active_matter"
 ```
@@ -144,7 +153,7 @@ After the job leaves the queue, verify its final state and checkpoint:
 ```bash
 sacct -j "$SMOKE_JOB_ID" --format=JobID,State,Elapsed,ExitCode
 cat "logs/jepa_smoke_${SMOKE_JOB_ID}.err"
-ls -lh "/scratch/$USER/fall26/checkpoints/baseline-smoke/epoch-0001.pt"
+ls -lh "/scratch/$USER/DL-PROJ-JEPA-Anticollapse/checkpoints/baseline-smoke/best.pt"
 ```
 
 The job must report `COMPLETED` with exit code `0:0` before continuing.
@@ -171,12 +180,115 @@ Check final status and the last checkpoint:
 ```bash
 sacct -j "$FULL_JOB_ID" --format=JobID,State,Elapsed,ExitCode
 cat "logs/jepa_vicreg_${FULL_JOB_ID}.err"
-ls -lh "/scratch/$USER/fall26/checkpoints/noise-std-1.0/epoch-0030.pt"
+ls -lh "/scratch/$USER/DL-PROJ-JEPA-Anticollapse/checkpoints/noise-std-1.0/best.pt"
 ```
 
 The full job is submitted with Slurm requeue enabled. If a spot instance is
-preempted and the job starts again, it automatically resumes from the latest
-saved `epoch-*.pt` checkpoint.
+preempted and the job starts again, it automatically resumes from `best.pt`.
+Periodic `epoch-*.pt` checkpoints from `train.save_best_only=false` remain
+supported as a fallback.
+
+### Export embeddings from the best checkpoint
+
+First confirm that training completed successfully and that the best checkpoint
+selected by validation loss exists:
+
+```bash
+export PROJECT_DIR="/scratch/$USER/DL-PROJ-JEPA-Anticollapse"
+export THE_WELL_DATA_DIR="$PROJECT_DIR/data"
+export BEST_CHECKPOINT="$PROJECT_DIR/checkpoints/noise-std-1.0/best.pt"
+export EMBEDDINGS_FILE="$PROJECT_DIR/checkpoints/vicreg_baseline_best.npz"
+
+bash -c 'set -euo pipefail
+[[ -s "$BEST_CHECKPOINT" ]] || {
+  echo "Missing best checkpoint: $BEST_CHECKPOINT" >&2
+  exit 1
+}
+ls -lh "$BEST_CHECKPOINT"
+'
+```
+
+Submit embedding extraction as a separate A100 job:
+
+```bash
+mkdir -p "$PROJECT_DIR/logs" "$PROJECT_DIR/checkpoints"
+
+EMBED_JOB_ID=$(sbatch --parsable \
+  --job-name=jepa-embed \
+  --account=ds_ga_1008_002-2026fa \
+  --partition=c12m85-a100-1 \
+  --gres=gpu:a100:1 \
+  --cpus-per-task=12 \
+  --mem=64G \
+  --time=04:00:00 \
+  --chdir="$PROJECT_DIR" \
+  --output="$PROJECT_DIR/logs/jepa_embed_%j.out" \
+  --error="$PROJECT_DIR/logs/jepa_embed_%j.err" \
+  --wrap="
+    set -euo pipefail
+    export PYTHONUNBUFFERED=1
+    export THE_WELL_DATA_DIR=\"$THE_WELL_DATA_DIR\"
+
+    \"$PROJECT_DIR/.venv/bin/python\" -c \
+      \"import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))\"
+
+    \"$PROJECT_DIR/.venv/bin/python\" -m src.evaluation.extract_embeddings \
+      \"$BEST_CHECKPOINT\" \
+      --data \"$THE_WELL_DATA_DIR/active_matter\" \
+      --output \"$EMBEDDINGS_FILE\" \
+      --device cuda \
+      --workers 12
+  ")
+
+echo "Submitted embedding extraction: $EMBED_JOB_ID"
+```
+
+Monitor the job and verify that it produced the `.npz` file:
+
+```bash
+squeue -j "$EMBED_JOB_ID"
+tail -f "$PROJECT_DIR/logs/jepa_embed_${EMBED_JOB_ID}.out"
+
+# Run these after the job leaves the queue.
+sacct -j "$EMBED_JOB_ID" --format=JobID,State,Elapsed,ExitCode
+cat "$PROJECT_DIR/logs/jepa_embed_${EMBED_JOB_ID}.err"
+ls -lh "$EMBEDDINGS_FILE"
+```
+
+The job must report `COMPLETED` with exit code `0:0`. From the CPU session, run
+the course-provided scorer on the validation split:
+
+```bash
+cd "$PROJECT_DIR"
+
+.venv/bin/python score.py \
+  --data "$THE_WELL_DATA_DIR/active_matter" \
+  "$EMBEDDINGS_FILE"
+```
+
+Use the test split only for the final selected submission:
+
+```bash
+.venv/bin/python score.py \
+  --test \
+  --data "$THE_WELL_DATA_DIR/active_matter" \
+  "$EMBEDDINGS_FILE"
+```
+
+For the already-generated 30-epoch VICReg baseline archive, run the scorer from
+the OOD CPU session with the project virtual environment:
+
+```bash
+cd "/scratch/$USER/DL-PROJ-JEPA-Anticollapse"
+
+.venv/bin/python score.py \
+  --test \
+  --data "$PWD/data/active_matter" \
+  "/scratch/$USER/fall26/embeddings/vicreg_epoch30.npz"
+```
+
+The final line beginning with `receipt` is the receipt associated with that
+exact `.npz` file and `score.py` version.
 
 ## Reference implementation
 
