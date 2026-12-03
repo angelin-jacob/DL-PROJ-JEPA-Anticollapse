@@ -1,4 +1,4 @@
-"""Assemble and train the active-matter JEPA + VICReg baseline."""
+"""Train the active-matter JEPA with VICReg or sliced variance regularization."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import torch
 
 from src.config import load_config
 from src.data import build_split_dataloaders
-from src.losses import VICRegLoss
+from src.losses import SVRegLoss, VICRegLoss
 from src.models import build_baseline_jepa
 from src.training import Trainer
 
@@ -23,6 +23,26 @@ def seed_everything(seed: int):
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
+
+
+def build_objective(config):
+    """Keep architecture and training fixed while selecting the regularizer."""
+    method = str(config.train.get("regularizer", "vicreg")).lower()
+    if method == "vicreg":
+        return VICRegLoss(
+            sim_coeff=float(config.train.sim_coeff),
+            std_coeff=float(config.train.std_coeff),
+            cov_coeff=float(config.train.cov_coeff),
+        )
+    if method == "svreg":
+        return SVRegLoss(
+            sim_coeff=float(config.train.sim_coeff),
+            svreg_coeff=float(config.train.svreg_coeff),
+            num_slices=int(config.train.get("num_slices", 1024)),
+            num_chunks=int(config.train.svreg_num_chunks),
+            sample_mode=str(config.train.svreg_sample_mode),
+        )
+    raise ValueError(f"Unknown train.regularizer={method!r}; choose vicreg or svreg")
 
 
 def main():
@@ -59,11 +79,8 @@ def main():
         num_workers=workers,
     )
     model = build_baseline_jepa(config)
-    objective = VICRegLoss(
-        sim_coeff=float(config.train.sim_coeff),
-        std_coeff=float(config.train.std_coeff),
-        cov_coeff=float(config.train.cov_coeff),
-    )
+    objective = build_objective(config)
+    print(f"regularizer: {config.train.regularizer}")
     print(f"encoder parameters: {sum(p.numel() for p in model.encoder.parameters()):,}")
     print(f"predictor parameters: {sum(p.numel() for p in model.predictor.parameters()):,}")
 

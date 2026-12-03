@@ -25,6 +25,10 @@ BASELINE_DEFAULTS = OmegaConf.create(
             "num_workers": 4,
             "seed": 42,
             "save_best_only": True,
+            "regularizer": "vicreg",
+            "svreg_coeff": 40.0,
+            "svreg_num_chunks": 5,
+            "svreg_sample_mode": "spatial",
         },
     }
 )
